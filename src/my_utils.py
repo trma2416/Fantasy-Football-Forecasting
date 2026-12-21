@@ -177,10 +177,11 @@ def prepare_model_data(df, drop_collinear=True):
     return Xs[0], y_train, Xs[1], y_val, Xs[2], y_test
 
 
-def paired_bootstrap_ci(y, pred_a, pred_b, groups, n_boot=5000, alpha=0.05, seed=12):
+def paired_bootstrap_ci(y, pred_a, pred_b, groups, n_boot=5000, alpha=0.05, seed=12, return_draws=False):
     """Confidence intervals and two-sided p-values for MAE(a) - MAE(b) and RMSE(a) - RMSE(b) on the same rows.
     Resamples whole groups (players) since a player's games are related to each other.
-    Negative differences mean model a has lower error."""
+    Negative differences mean model a has lower error.
+    With return_draws=True, also returns the bootstrap differences (columns MAE, RMSE) for plotting."""
     d = pd.DataFrame({"g": np.asarray(groups),
                       "abs_a": np.abs(np.asarray(y) - pred_a), "abs_b": np.abs(np.asarray(y) - pred_b)})
     d["sq_a"], d["sq_b"] = d["abs_a"] ** 2, d["abs_b"] ** 2
@@ -211,4 +212,6 @@ def paired_bootstrap_ci(y, pred_a, pred_b, groups, n_boot=5000, alpha=0.05, seed
                         "p_value": [p_value(mae_diff, obs_mae), p_value(rmse_diff, obs_rmse)]},
                        index=["MAE", "RMSE"])
     out["reject_H0"] = out["p_value"] < alpha
+    if return_draws:
+        return out, pd.DataFrame({"MAE": mae_diff, "RMSE": rmse_diff})
     return out
