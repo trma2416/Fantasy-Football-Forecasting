@@ -1,4 +1,4 @@
-# CSCI 5502 Fantasy Football Prediction
+# Fantasy Football Score Forecasting
 
 ## Introduction
 
