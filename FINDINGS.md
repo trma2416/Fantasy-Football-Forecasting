@@ -2,6 +2,12 @@
 
 This report summarizes where the project stands. We tried to predict each NFL player's fantasy points for their next game, and compared those predictions with ESPN's projections. All numbers come from the saved notebook outputs. The project went through three versions of the model: the original, which predicts fantasy points and uses the fantasy point averages; the same model without those averages; and a model trained on log points without those averages. Each section shows the original model's results first, as recorded for reproducibility, and then the newer models.
 
+## Introduction
+
+In this repository, we attempt to answer the question, can we beat ESPN projections for fantasy football weekly scores? The goal of this is to produce an alternative using machine learning and complex data sets, to build a model that can effectively predict weekly fantasy scores; providing users an alternative to based their selection decisions off of. We will start with the data sources and cleaning, EDA, defining baselines using Linear regression models, then comparing those baselines to competing XGBoost models. We opt to use the RMSE (root mean squared error) and MAE (mean absolute error) for our analysis and as a reliable metric to compare model performance. The MAE captures the average distance predictions are off of the actual scores, and the RMSE captures the average of the square root of the square of those distances, penalizing larger errors. 
+
+The purpose of this markdown file it to highlight the iterative approach when we update our model selections, change training data, change target variables and so forth to provide an illustration to how we approached this problem, and how we made changes upon new information. Note that the very first iteration of this project and its findings can be found at [Project Website](https://trma2416.github.io/fantasy_football.github.io/#page-top) which contains the information needed for our class requirements. The latest updates have been added after the term end where I decided to add corrections and refine our repository and its findings.
+
 ## Data
 
 - Sources: ESPN game logs, weekly fantasy points and ESPN projections, plus stadium and weather data from `nflreadpy` schedules.
@@ -312,6 +318,13 @@ The log model predicts log points, so SHAP values are in log points. Without the
 - Training on log points lowers MAE by about 0.2 points and halves the MAE gap to ESPN (0.37 to 0.18). ESPN is still significantly better overall.
 - The log model does not fix the problem of playing it safe. It predicts about 1 point low on average and has a higher RMSE and boom rate.
 - Per-position XGBoost models give no reliable gain over one global model.
+
+## Drawbacks and Limitations
+
+- The decision value of this model lies in the user, our analysis concludes that ESPN has lower errors on average but selecting a lineup weekly is a decision to be made by each user presented with two separate predictions.
+- Model doesnt incorporate bench/starter information into its prediction
+- This model tends to play it safe keeping its predictions closer to mean and median values. Part of this could be due to mean imputation for missing scores, perhaps using a decision tree to impute would be a wiser decision.
+- The decision of picking a lineup may better be analyzed with outlier analysis, predicting when a player might over/under perform. 
 
 ## Next steps
 
