@@ -17,6 +17,12 @@ def update_data(df, name, data_path):
     except Exception as e:
         print(f"failed to updata data: {e}")
 
+def to_points(y_log, df):
+    """Undo the log transform from data_cleaning: log1p(points - min_score) back to fantasy points."""
+    min_score = np.floor(df["fantasy_points"].min())   # same shift used when the logs were made
+    return np.expm1(y_log) + min_score
+
+
 def clean(X, y):
     m = y.notna() & np.isfinite(y)
     return X[m], y[m]
@@ -33,8 +39,9 @@ def get_data(x, irrelevant, target):
 # check results
 def get_results(df, x_test, y_test, model) -> pd.DataFrame:
     test_results = df.loc[x_test.index].copy()
-    test_results["model_prediction"] = model.predict(x_test)
-    test_results["fantasy_points"] = y_test
+    # model predicts log points, so convert predictions and actuals back to fantasy points
+    test_results["model_prediction"] = to_points(model.predict(x_test), df)
+    test_results["fantasy_points"] = to_points(y_test, df)
     test_results["espn_projected"] = df["next_week_projected"]
 
     ## compute error statistics
@@ -57,9 +64,10 @@ def get_results(df, x_test, y_test, model) -> pd.DataFrame:
     return cmp
 
 
-def model_input_features(df, drop_new_players=True):
+def model_input_features(df, drop_new_players=True, score_avgs=False):
     """Build next-week target and features for each player-game row.
-    drop_new_players=False keeps players who only appear in 2026 (e.g. rookies), for prediction only."""
+    drop_new_players=False keeps players who only appear in 2026 (e.g. rookies), for prediction only.
+    score_avgs=True adds the fantasy point averages, to rerun the original (pre-log) models."""
     df = df.drop(columns=["Unnamed: 0", "pro_team_id", "season_type"], errors="ignore")
 
     # order each player's games in time so shifts and running averages only look backward
@@ -68,14 +76,17 @@ def model_input_features(df, drop_new_players=True):
     by_career = df.groupby("player_id")
 
     # target and next game's context (grouped by season so week 18 doesn't pull next year's week 1)
-    df["target_next_week_fantasy"] = by_season["fantasy_points"].shift(-1)
-    df["next_week_projected"] = by_season["projected_points"].shift(-1)  # ESPN baseline only, not a feature
+    df["target_next_week_log_fantasy"] = by_season["log_fantasy"].shift(-1)   # model target (log scale)
+    df["target_next_week_fantasy"] = by_season["fantasy_points"].shift(-1)     # same target in points, for scoring
+    df["next_week_projected"] = by_season["projected_points"].shift(-1)        # ESPN baseline in points, not a feature
     for col in ["opponent", "atVs", "roof", "surface", "temp", "wind", "location"]:
         df[f"next_week_{col}"] = by_season[col].shift(-1)
 
     # career and season-to-date averages up to and including this week
-    stats = [
-        "fantasy_points", "receptions", "receivingTargets", "receivingYards",
+    # fantasy_points goes first when included, matching the original column order (XGBoost samples columns by order)
+    score = ["fantasy_points"] if score_avgs else []
+    stats = score + [
+        "receptions", "receivingTargets", "receivingYards",
         "receivingTouchdowns", "rushingAttempts", "rushingYards", "rushingTouchdowns",
         "completions", "passingAttempts", "passingYards", "passingTouchdowns",
         "interceptions", "fumblesLost",
@@ -85,8 +96,8 @@ def model_input_features(df, drop_new_players=True):
         df[f"{col}_cum_career_avg"] = by_career[col].transform(expanding_mean)
         df[f"{col}_season_avg"] = by_season[col].transform(expanding_mean)
 
-    # last-3-game averages for usage stats
-    for col in ["fantasy_points", "receivingTargets", "rushingAttempts", "passingAttempts"]:
+    # last-3-game averages for usage stats (scoring averages left out: the model leaned on them and played it safe)
+    for col in score + ["receivingTargets", "rushingAttempts", "passingAttempts"]:
         df[f"{col}_last3"] = by_season[col].transform(lambda s: s.rolling(3, min_periods=1).mean())
 
     # categoricals (cast on the full frame so train/val/test share the same categories)
@@ -106,13 +117,13 @@ def split(d):
     test = d[(d['season'] == 2026) & (d['week'] < 11)]
     return train, val, test
 
-TARGET = "target_next_week_fantasy"
+TARGET = "target_next_week_log_fantasy"
 
 # columns the model shouldn't see: ids, raw text, this week's results (leak the target), and the ESPN baseline
 IRRELEVANT = [
     "player_id", "team", "opponent", "date", "eventId", "game_id", "gameday", "gametime",
     "stadium", "result", "score", "fantasy_points", TARGET, "espn", "_set", "season",
-    "med_proj_pts", "projected_points", "atVs", "roof", "surface", "temp", "wind", "location",
+    "med_proj_pts", "projected_points", "log_fantasy", "log_projected", "target_next_week_fantasy", "atVs", "roof", "surface", "temp", "wind", "location",
     "opp_def_rank", "team_pass_rank", "team_rush_rank", "next_week_projected",
 ]
 
@@ -136,7 +147,7 @@ COLLINEAR_DROP = [
 
 # features each per-position model uses: shared context plus only the stats that score for that position
 # (player is left out: too few games per player within a position, so it overfits)
-_shared = ["week", "fantasy_points_season_avg", "fantasy_points_last3", "next_week_opponent", "next_week_atVs",
+_shared = ["week", "next_week_opponent", "next_week_atVs",
            "next_week_roof", "next_week_surface", "next_week_temp", "next_week_wind", "next_week_location"]
 _passing = ["passingYards", "passingTouchdowns", "interceptions", "sacks",
             "passingYards_season_avg", "passingTouchdowns_season_avg", "interceptions_season_avg"]
@@ -153,15 +164,21 @@ POSITION_COLS = {
     "K":  _shared + ["fieldGoalPct", "totalKickingPoints"],
 }
 
+# original per-position features, with the fantasy point averages right after "week" (to rerun the original models)
+POSITION_COLS_WITH_AVGS = {pos: cols[:1] + ["fantasy_points_season_avg", "fantasy_points_last3"] + cols[1:]
+                           for pos, cols in POSITION_COLS.items()}
 
-def prepare_model_data(df, drop_collinear=True):
+
+def prepare_model_data(df, drop_collinear=True, target=TARGET, score_avgs=False):
     """Features, split, fill and drop steps shared by the MLR and XGBoost notebooks.
+    target picks log points (default) or raw points ("target_next_week_fantasy"); features are the same either way.
+    score_avgs=True adds the fantasy point averages, to rerun the original models.
     Returns X_train, y_train, X_val, y_val, X_test, y_test."""
-    df = model_input_features(df)
+    df = model_input_features(df, score_avgs=score_avgs)
     train, val, test = split(df)
-    X_train, y_train = get_data(train, IRRELEVANT, TARGET)
-    X_val, y_val = get_data(val, IRRELEVANT, TARGET)
-    X_test, y_test = get_data(test, IRRELEVANT, TARGET)
+    X_train, y_train = get_data(train, IRRELEVANT, target)
+    X_val, y_val = get_data(val, IRRELEVANT, target)
+    X_test, y_test = get_data(test, IRRELEVANT, target)
 
     # columns empty in training carry no signal; optionally drop the collinear ones too
     drop = X_train.columns[X_train.isna().all()].tolist() + (COLLINEAR_DROP if drop_collinear else [])
