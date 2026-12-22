@@ -2,6 +2,10 @@ import numpy as np
 import pandas as pd
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 
+#found in data cleaning
+MINIMUM = 5
+
+
 def write_to_dict(df, name, data_path):
     '''Update dictionary csv files '''
     columns = df.columns.to_numpy()
@@ -19,8 +23,8 @@ def update_data(df, name, data_path):
 
 def to_points(y_log, df):
     """Undo the log transform from data_cleaning: log1p(points - min_score) back to fantasy points."""
-    min_score = np.floor(df["fantasy_points"].min())   # same shift used when the logs were made
-    return np.expm1(y_log) + min_score
+      # same shift used when the logs were made
+    return np.expm1(y_log) - MINIMUM
 
 
 def clean(X, y):
@@ -70,6 +74,8 @@ def model_input_features(df, drop_new_players=True, score_avgs=False):
     score_avgs=True adds the fantasy point averages, to rerun the original (pre-log) models."""
     df = df.drop(columns=["Unnamed: 0", "pro_team_id", "season_type"], errors="ignore")
 
+    #add log fantasy
+    df["log_fantasy"] = np.log1p(df["fantasy_points"] + MINIMUM)
     # order each player's games in time so shifts and running averages only look backward
     df = df.sort_values(["player_id", "season", "week"]).reset_index(drop=True)
     by_season = df.groupby(["player_id", "season"])

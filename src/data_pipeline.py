@@ -9,11 +9,13 @@
 import argparse
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import nflreadpy as nfl
 
 import Extract_fantasy_points
 import Extract_stats
+
 
 SEASONS = [2024, 2025, 2026]
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
@@ -72,19 +74,20 @@ STADIUM_LOCATIONS = {
 }
 
 
-def cached(path, pull, refresh=False):
+def cached(path, pull, refresh=False, cache = True):
     """Load a table from its pickle cache, or pull it and cache it."""
     if path.exists() and not refresh:
         return pd.read_pickle(path)
     df = pull()
-    df.to_pickle(path)
+    if cache:
+        df.to_pickle(path)
     return df
 
 
-def load_raw(seasons, data_dir=DATA_DIR, refresh=False):
+def load_raw(seasons, data_dir=DATA_DIR, refresh=False, cache = True):
     """Weekly fantasy/projected points and per-game stat lines (cached in data/)."""
-    weekly = cached(data_dir / "weekly.pkl", lambda: Extract_fantasy_points.main(seasons), refresh)
-    gamelogs = cached(data_dir / "gamelogs.pkl", lambda: Extract_stats.main(seasons), refresh)
+    weekly = cached(data_dir / "weekly.pkl", lambda: Extract_fantasy_points.main(seasons), refresh, cache)
+    gamelogs = cached(data_dir / "gamelogs.pkl", lambda: Extract_stats.main(seasons), refresh, cache)
     return weekly, gamelogs
 
 
@@ -184,9 +187,9 @@ def add_team_ranks(df):
     return df
 
 
-def build_dataset(seasons=SEASONS, data_dir=DATA_DIR, refresh=False, save=True):
+def build_dataset(seasons=SEASONS, data_dir=DATA_DIR, refresh=False, save=True, cache = True):
     """Run every step and return (and optionally save) the final table."""
-    weekly, gamelogs = load_raw(seasons, data_dir, refresh)
+    weekly, gamelogs = load_raw(seasons, data_dir, refresh, cache)
     df = merge_points(gamelogs, weekly)
     df = add_weather(df, seasons)
     df = clean_columns(df)
